@@ -1,0 +1,490 @@
+openapi: 3.0.3
+info:
+  title: CaféTrazable API
+  version: 1.0.0
+  description: |
+    API REST para una asociación de caficultores: asociados y fincas, precio del día, recepción y liquidación de café,
+    pagos, créditos de insumos, lotes de venta y trazabilidad hasta la finca de origen.
+    Todas las rutas, excepto el inicio de sesión y la salud del servicio, requieren un token JWT
+    (botón **Authorize**).
+servers:
+  - url: /api
+tags:
+  - name: Autenticación
+  - name: Asociados
+  - name: Precios
+  - name: Entregas
+  - name: Lotes
+  - name: Portal del asociado
+  - name: Reportes
+security:
+  - bearerAuth: []
+paths:
+  /salud:
+    get:
+      tags: [Autenticación]
+      summary: Estado del servicio
+      security: []
+      responses:
+        '200': { description: Servicio disponible }
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      summary: Inicia sesión y devuelve un token JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, example: recepcion@cafetrazable.co }
+                password: { type: string, format: password, example: Recepcion*2027 }
+      responses:
+        '200':
+          description: Sesión iniciada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  usuario: { $ref: '#/components/schemas/Usuario' }
+        '400': { $ref: '#/components/responses/DatosInvalidos' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '429': { description: Demasiados intentos fallidos }
+  /auth/me:
+    get:
+      tags: [Autenticación]
+      summary: Datos del usuario autenticado
+      responses:
+        '200':
+          description: Usuario
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Usuario' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /auth/logout:
+    post:
+      tags: [Autenticación]
+      summary: Cierra la sesión y revoca el token en el servidor
+      responses:
+        '204': { description: Sesión cerrada }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /asociados:
+    get:
+      tags: [Asociados]
+      summary: Lista paginada de asociados con búsqueda
+      parameters:
+        - { in: query, name: buscar, schema: { type: string }, description: Nombre o documento }
+        - { in: query, name: pagina, schema: { type: integer, default: 1 } }
+        - { in: query, name: tamano, schema: { type: integer, default: 20, maximum: 100 } }
+      responses:
+        '200':
+          description: Página de asociados
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  datos: { type: array, items: { $ref: '#/components/schemas/Asociado' } }
+                  total: { type: integer }
+                  pagina: { type: integer }
+                  tamano: { type: integer }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+    post:
+      tags: [Asociados]
+      summary: Registra un asociado (requiere autorización de tratamiento de datos)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuevoAsociado' }
+      responses:
+        '201': { description: Asociado creado, content: { application/json: { schema: { $ref: '#/components/schemas/Asociado' } } } }
+        '400': { $ref: '#/components/responses/DatosInvalidos' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /asociados/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Asociados]
+      summary: Detalle del asociado con sus fincas y créditos
+      responses:
+        '200': { description: Asociado, content: { application/json: { schema: { $ref: '#/components/schemas/AsociadoDetalle' } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+    put:
+      tags: [Asociados]
+      summary: Actualiza datos de contacto o el estado del asociado (administrador)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre: { type: string }
+                telefono: { type: string }
+                vereda: { type: string }
+                activo: { type: boolean }
+      responses:
+        '200': { description: Asociado actualizado }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /asociados/{id}/fincas:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Asociados]
+      summary: Registra una finca del asociado con su ubicación
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuevaFinca' }
+      responses:
+        '201': { description: Finca creada, content: { application/json: { schema: { $ref: '#/components/schemas/Finca' } } } }
+        '400': { $ref: '#/components/responses/DatosInvalidos' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /asociados/{id}/creditos:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Asociados]
+      summary: Registra un crédito de insumos (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [concepto, valor]
+              properties:
+                concepto: { type: string, example: Fertilizante 10 bultos }
+                valor: { type: integer, example: 1200000 }
+      responses:
+        '201': { description: Crédito creado }
+  /precios/hoy:
+    get:
+      tags: [Precios]
+      summary: Precio vigente por carga de 125 kg de café pergamino seco
+      responses:
+        '200': { description: Precio, content: { application/json: { schema: { $ref: '#/components/schemas/Precio' } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /precios:
+    get:
+      tags: [Precios]
+      summary: Historial de precios
+      parameters: [{ in: query, name: limite, schema: { type: integer, default: 30 } }]
+      responses:
+        '200': { description: Precios, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Precio' } } } } }
+    post:
+      tags: [Precios]
+      summary: Publica o corrige el precio de una fecha (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [precioCarga]
+              properties:
+                fecha: { type: string, format: date }
+                precioCarga: { type: integer, example: 2850000 }
+                factorBase: { type: number, example: 94 }
+      responses:
+        '201': { description: Precio publicado }
+  /entregas/simular:
+    post:
+      tags: [Entregas]
+      summary: Calcula la liquidación de una entrega sin guardarla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuevaEntrega' }
+      responses:
+        '200':
+          description: Liquidación calculada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  finca: { type: string }
+                  asociado: { type: string }
+                  precio: { $ref: '#/components/schemas/Precio' }
+                  liquidacion: { $ref: '#/components/schemas/Liquidacion' }
+                  saldoCredito: { type: integer }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaIncumplida' }
+  /entregas:
+    get:
+      tags: [Entregas]
+      summary: Lista entregas con filtros
+      parameters:
+        - { in: query, name: desde, schema: { type: string, format: date } }
+        - { in: query, name: hasta, schema: { type: string, format: date } }
+        - { in: query, name: asociadoId, schema: { type: integer } }
+        - { in: query, name: estado, schema: { type: string, enum: [liquidada, pagada, anulada] } }
+        - { in: query, name: sinLote, schema: { type: string, enum: ['true', 'false'] } }
+        - { in: query, name: pagina, schema: { type: integer, default: 1 } }
+        - { in: query, name: tamano, schema: { type: integer, default: 50 } }
+      responses:
+        '200': { description: Página de entregas }
+    post:
+      tags: [Entregas]
+      summary: Registra y liquida una entrega; abona a créditos en la misma transacción
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NuevaEntrega' }
+      responses:
+        '201': { description: Entrega liquidada, content: { application/json: { schema: { $ref: '#/components/schemas/Entrega' } } } }
+        '400': { $ref: '#/components/responses/DatosInvalidos' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/ReglaIncumplida' }
+  /entregas/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Entregas]
+      summary: Comprobante de liquidación con abonos y pago
+      responses:
+        '200': { description: Entrega, content: { application/json: { schema: { $ref: '#/components/schemas/Entrega' } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /entregas/{id}/pago:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Entregas]
+      summary: Registra el pago del valor neto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [medio]
+              properties:
+                medio: { type: string, enum: [efectivo, transferencia] }
+      responses:
+        '201': { description: Pago registrado }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /entregas/{id}/anular:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [Entregas]
+      summary: Anula una liquidación sin pagar y revierte sus abonos (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [motivo]
+              properties:
+                motivo: { type: string, minLength: 10 }
+      responses:
+        '200': { description: Entrega anulada }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /lotes:
+    get:
+      tags: [Lotes]
+      summary: Lista los lotes con kilos y factor ponderado
+      responses:
+        '200': { description: Lotes, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Lote' } } } } }
+    post:
+      tags: [Lotes]
+      summary: Conforma un lote con entregas que no tienen lote
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entregaIds]
+              properties:
+                entregaIds: { type: array, items: { type: integer }, example: [1, 2, 3] }
+                comprador: { type: string }
+      responses:
+        '201': { description: Lote conformado, content: { application/json: { schema: { $ref: '#/components/schemas/Lote' } } } }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /lotes/{id}/trazabilidad:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Lotes]
+      summary: Trazabilidad del lote hasta las fincas de origen
+      responses:
+        '200': { description: Trazabilidad, content: { application/json: { schema: { $ref: '#/components/schemas/Trazabilidad' } } } }
+        '404': { $ref: '#/components/responses/NoEncontrado' }
+  /lotes/{id}/venta:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [Lotes]
+      summary: Registra la venta del lote (administrador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [comprador]
+              properties:
+                comprador: { type: string }
+      responses:
+        '200': { description: Lote vendido }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /portal/resumen:
+    get:
+      tags: [Portal del asociado]
+      summary: Información del asociado autenticado (solo la propia)
+      responses:
+        '200': { description: Resumen del asociado }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /reportes/resumen:
+    get:
+      tags: [Reportes]
+      summary: Totales y compras por semana para la junta directiva
+      parameters:
+        - { in: query, name: desde, schema: { type: string, format: date } }
+        - { in: query, name: hasta, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Resumen }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    Id: { in: path, name: id, required: true, schema: { type: integer, minimum: 1 } }
+  responses:
+    DatosInvalidos: { description: Datos inválidos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NoAutenticado: { description: Sin sesión o token inválido, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    SinPermiso: { description: El rol no tiene permiso, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NoEncontrado: { description: Recurso inexistente, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflicto: { description: Conflicto con el estado actual, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    ReglaIncumplida: { description: Regla de negocio incumplida, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            codigo: { type: string, example: DATOS_INVALIDOS }
+            mensaje: { type: string }
+            detalles: { type: array, items: { type: object, properties: { campo: { type: string }, mensaje: { type: string } } } }
+            solicitud: { type: string, format: uuid }
+    Usuario:
+      type: object
+      properties:
+        id: { type: integer }
+        nombre: { type: string }
+        email: { type: string }
+        rol: { type: string, enum: [admin, recepcion, asociado] }
+        asociadoId: { type: integer, nullable: true }
+    NuevoAsociado:
+      type: object
+      required: [documento, nombre, vereda, autorizaDatos]
+      properties:
+        documento: { type: string, example: '1083000010' }
+        nombre: { type: string, example: Pedro Antonio Gómez }
+        telefono: { type: string, example: '3100000010' }
+        vereda: { type: string, example: Santa Bárbara }
+        autorizaDatos: { type: boolean, enum: [true], description: Autorización de tratamiento de datos (Ley 1581 de 2012) }
+    Asociado:
+      type: object
+      properties:
+        id: { type: integer }
+        documento: { type: string }
+        nombre: { type: string }
+        telefono: { type: string }
+        vereda: { type: string }
+        activo: { type: boolean }
+        saldo_credito: { type: number }
+    AsociadoDetalle:
+      allOf:
+        - $ref: '#/components/schemas/Asociado'
+        - type: object
+          properties:
+            fincas: { type: array, items: { $ref: '#/components/schemas/Finca' } }
+            creditos: { type: array, items: { type: object } }
+    NuevaFinca:
+      type: object
+      required: [nombre, vereda, latitud, longitud, hectareasCafe]
+      properties:
+        nombre: { type: string, example: El Mirador }
+        vereda: { type: string, example: Santa Bárbara }
+        latitud: { type: number, example: 1.968512 }
+        longitud: { type: number, example: -75.93287 }
+        hectareasCafe: { type: number, example: 2.5 }
+    Finca:
+      type: object
+      properties:
+        id: { type: integer }
+        asociado_id: { type: integer }
+        nombre: { type: string }
+        vereda: { type: string }
+        latitud: { type: number }
+        longitud: { type: number }
+        hectareas_cafe: { type: number }
+    Precio:
+      type: object
+      properties:
+        fecha: { type: string, format: date }
+        precio_carga: { type: integer, example: 2850000 }
+        factor_base: { type: number, example: 94 }
+    NuevaEntrega:
+      type: object
+      required: [fincaId, kilos, humedad, factorRendimiento]
+      properties:
+        fincaId: { type: integer, example: 1 }
+        kilos: { type: number, example: 250 }
+        humedad: { type: number, example: 12.5 }
+        factorRendimiento: { type: number, example: 92 }
+        descontarCredito: { type: boolean, default: true }
+    Liquidacion:
+      type: object
+      properties:
+        kilosCorregidos: { type: number }
+        precioKg: { type: integer }
+        valorBruto: { type: integer }
+        descuentoCredito: { type: integer }
+        valorNeto: { type: integer }
+    Entrega:
+      type: object
+      properties:
+        id: { type: integer }
+        fecha: { type: string, format: date-time }
+        kilos: { type: number }
+        humedad: { type: number }
+        factor_rendimiento: { type: number }
+        kilos_corregidos: { type: number }
+        valor_bruto: { type: integer }
+        descuento_credito: { type: integer }
+        valor_neto: { type: integer }
+        estado: { type: string, enum: [liquidada, pagada, anulada] }
+        lote_id: { type: integer, nullable: true }
+    Lote:
+      type: object
+      properties:
+        id: { type: integer }
+        codigo: { type: string, example: L-2027-0001 }
+        comprador: { type: string, nullable: true }
+        estado: { type: string, enum: [abierto, vendido] }
+        entregas: { type: integer }
+        kilos: { type: number }
+        factor_ponderado: { type: number }
+        fincas: { type: integer }
+    Trazabilidad:
+      type: object
+      properties:
+        lote: { $ref: '#/components/schemas/Lote' }
+        fincas:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              nombre: { type: string }
+              vereda: { type: string }
+              latitud: { type: number }
+              longitud: { type: number }
+              asociado: { type: string }
+              kilos: { type: number }
+              entregas: { type: array, items: { type: object } }

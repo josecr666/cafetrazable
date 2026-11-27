@@ -1,0 +1,32 @@
+# Entorno completo en un comando:  docker compose up --build
+# Aplicación: http://localhost:3000   ·   Documentación de la API: http://localhost:3000/api/docs
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: cafetrazable
+      POSTGRES_USER: cafetrazable
+      POSTGRES_PASSWORD: cafetrazable
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafetrazable"]
+      interval: 5s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://cafetrazable:cafetrazable@db:5432/cafetrazable
+      JWT_SECRET: ${JWT_SECRET:-cambie-esta-clave-por-una-larga-y-aleatoria-de-32+}
+      MIGRATE_ON_START: "true"
+      SEED_DEMO: "true"
+      CORS_ORIGINS: http://localhost:3000
+    ports:
+      - "3000:3000"
+
+volumes:
+  datos:
